@@ -6,6 +6,7 @@
       "Read(./.env.*.local)",
       "Read(./.env.development)",
       "Read(./.env.production)",
+      "Read(./.env.backup)",
       "Read(./.1claw/**)"
     ]
   }

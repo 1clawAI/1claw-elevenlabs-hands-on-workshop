@@ -4,6 +4,8 @@
 
 You change one file: `lib/secrets.ts`.
 
+> **Stuck?** `npm run lab:check` tells you what is wrong and how to fix it. `npm run lab:1` does this whole part for you, and is safe to run after doing some steps by hand.
+
 ## 1. Install the CLI and sign in
 
 ```bash
@@ -13,33 +15,37 @@ npm install -g @1claw/cli
 
 `1claw login` opens the browser. (Homebrew also works: `brew install 1clawAI/tap/oneclaw`.)
 
-## 2. Create a vault and make it your default
+## 2. Create a vault
 
 ```bash
 1claw vault create elevenlabs-workshop
 ```
 
-The CLI prints `Vault created: elevenlabs-workshop (<vault-id>)`. Copy the ID, then:
+The CLI prints `Vault created: elevenlabs-workshop (<vault-id>)`. Save the ID in your terminal so the next commands can use it:
 
 ```bash
-1claw vault link <vault-id>
+VAULT=<vault-id>
 ```
+
+Keep this terminal open for the rest of the part. If you open a new one, set `VAULT` again.
 
 ## 3. Import the `.env` file
 
-Preview first. The table shows each variable, its vault path and the length of its value, never the value:
+Preview first. It lists each variable and its vault path, with the value masked:
 
 ```bash
-1claw import .env --dry-run
+1claw import .env --dry-run --vault $VAULT
 ```
 
-You should see three rows: `ELEVENLABS_API_KEY`, your model key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or `GEMINI_API_KEY`) and `LLM_PROVIDER`. Each is stored at a path equal to its name. `LLM_PROVIDER` is a setting, not a secret; importing it is harmless. If you see a row with a 0-character value, comment that line out in `.env` first.
+You should see three rows: `ELEVENLABS_API_KEY`, your model key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or `GEMINI_API_KEY`) and `LLM_PROVIDER`. Each is stored at a path equal to its name. `LLM_PROVIDER` is a setting, not a secret; importing it is harmless.
+
+**Watch for empty lines.** A row whose preview is only `****` is an empty line such as `OPENAI_API_KEY=`. The import would store it as a blank secret. Comment that line out in `.env` (put `#` in front) and preview again.
 
 Now do it for real:
 
 ```bash
-1claw import .env
-1claw secret list
+1claw import .env --vault $VAULT
+1claw secret list --vault $VAULT
 ```
 
 Both keys are now encrypted in the vault.
@@ -54,15 +60,22 @@ A person signed in to import the keys. The app should not use that person's acce
 1claw agent create workshop-chatbot
 ```
 
-The CLI prints the agent's ID and an API key that starts with `ocv_`. **The key is shown once.** Keep that terminal open.
+It prints an API key that starts with `ocv_`. **The key is shown once.** Copy it somewhere safe now (you paste it into `.env` in step 5). If you lose it, run `npm run lab:1`, which issues the agent a new one.
+
+The CLI does not print the agent's ID. Find it in the agent list (the `"id"` just above `"name": "workshop-chatbot"`) and save it:
+
+```bash
+1claw agent list
+AGENT=<agent-id>
+```
 
 A new agent can read nothing. Grant it read access to exactly the two paths it needs:
 
 ```bash
-1claw policy create --principal-type agent --principal-id <agent-id> \
+1claw policy create --vault $VAULT --principal-type agent --principal-id $AGENT \
   --path ELEVENLABS_API_KEY --permissions read
 
-1claw policy create --principal-type agent --principal-id <agent-id> \
+1claw policy create --vault $VAULT --principal-type agent --principal-id $AGENT \
   --path <MODEL_KEY> --permissions read
 ```
 
@@ -151,20 +164,21 @@ Stop the dev server, run `npm run dev` again, and reload the page.
 - The panel says **Stage 1 / 2** and both keys read **1Claw vault**.
 - If a **Fix** line appears, a raw key is still in `.env`. Delete it and restart.
 - Send a message. It works exactly as before.
+- Run `npm run lab:check`. Every line should be a green tick.
 
 ## 8. See what you gained
 
 **An audit trail.** Every read is recorded with the agent that made it:
 
 ```bash
-1claw audit list --action secret.read
+1claw audit list --vault $VAULT --action secret.read
 ```
 
 **A kill switch that does not touch the provider key.** List the policies, delete the ElevenLabs one, and restart the dev server (the app caches values for five minutes):
 
 ```bash
-1claw policy list
-1claw policy delete <policy-id>
+1claw policy list --vault $VAULT
+1claw policy delete <policy-id> --vault $VAULT
 ```
 
 The bot still answers in text, and the voice request is now refused by 1Claw (a red notice in the chat). The ElevenLabs key itself was never rotated. Re-create the policy from step 4 to restore the voice.

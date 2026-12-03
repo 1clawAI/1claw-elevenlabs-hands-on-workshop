@@ -12,7 +12,7 @@ It starts with its API keys in a `.env` file. In about an hour you will:
 - Node.js 20 or newer
 - An [ElevenLabs API key](https://elevenlabs.io/app/settings/api-keys)
 - One model key: [OpenAI](https://platform.openai.com/api-keys), [Anthropic](https://console.anthropic.com/settings/keys) or [Gemini](https://aistudio.google.com/apikey)
-- A free [1Claw account](https://1claw.co/login)
+- A free [1Claw account](https://1claw.co/login) and the 1Claw CLI (`npm install -g @1claw/cli`, then `1claw login`)
 
 ## Run it
 
@@ -41,15 +41,22 @@ The panel on the right of the app shows which stage you are at and where each ke
 
 ## Stuck?
 
-Jump to the finished code for any part:
+Check where you are and what is wrong. It changes nothing and prints a fix for each problem:
 
 ```bash
-npm run solution -- 0   # starting point
-npm run solution -- 1   # end of Part 1
-npm run solution -- 2   # end of Part 2
+npm run lab:check
 ```
 
-You still need to do that part's `1claw` commands from the guide.
+Or let a script do a whole part for you. Each one shows the `1claw` command for every step as it goes, and is safe to run again:
+
+```bash
+npm run lab:1   # Part 1: vault, keys, agent, policies, .env and code
+npm run lab:2   # Part 2: Shroud, the "use" policy and code (asks before deleting)
+```
+
+Add `-- --dry-run` to see what a script would do without changing anything. Before changing `.env`, the scripts save a copy as `.env.backup`.
+
+To reset only the code to the start of a part, use `npm run solution -- 0`, `1` or `2`.
 
 ## Links
 

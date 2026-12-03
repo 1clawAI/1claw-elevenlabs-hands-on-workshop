@@ -7,7 +7,10 @@
     "build": "next build",
     "start": "next start",
     "solution": "node scripts/solution.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "lab:check": "node scripts/lab-check.mjs",
+    "lab:1": "node scripts/lab-1.mjs",
+    "lab:2": "node scripts/lab-2.mjs"
   },
   "dependencies": {
     "@1claw/sdk": "^0.63.8",

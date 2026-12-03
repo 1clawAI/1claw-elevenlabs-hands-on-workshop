@@ -6,12 +6,18 @@ Shroud is 1Claw's LLM proxy. The app sends its chat request to `shroud.1claw.co`
 
 You change one file: `lib/llm.ts`.
 
+> **Stuck?** `npm run lab:check` tells you what is wrong. `npm run lab:2` does this whole part for you (it asks before deleting anything) and finishes by sending one test prompt through Shroud.
+
 > **Check your plan first.** 1Claw's pricing page lists the Shroud LLM Proxy under the Business plan, while the Shroud product page offers a free start. If step 1 or your first chat request is refused for plan reasons, that is why.
+>
+> **Use an account without LLM Token Billing.** If your 1Claw org has LLM Token Billing turned on, Shroud sends model calls through Stripe's AI gateway instead of using the key in your vault, and that gateway refuses some models (it refused `gemini-3.5-flash-lite` when we tested). A fresh workshop account does not have it on.
+
+The commands below use the `$VAULT` and `$AGENT` variables from Part 1. In a new terminal, set them again: `VAULT=<vault-id>` and `AGENT=<agent-id>` (both are in `.env` as `ONECLAW_VAULT_ID` and `ONECLAW_AGENT_ID`).
 
 ## 1. Turn Shroud on for the agent
 
 ```bash
-1claw agent update <agent-id> --shroud true
+1claw agent update $AGENT --shroud true
 ```
 
 ## 2. Move the model key to the path Shroud looks in
@@ -21,7 +27,7 @@ Below, `<MODEL_KEY>` and `<shroud-name>` come from the [provider table](README.m
 Shroud resolves a provider key from `providers/<shroud-name>/api-key`. Copy the key there without it touching your screen or shell history:
 
 ```bash
-1claw secret get <MODEL_KEY> --quiet | 1claw secret set providers/<shroud-name>/api-key --stdin
+1claw secret get <MODEL_KEY> --vault $VAULT --quiet | 1claw secret set providers/<shroud-name>/api-key --vault $VAULT --stdin
 ```
 
 ## 3. Swap `read` for `use`
@@ -29,16 +35,16 @@ Shroud resolves a provider key from `providers/<shroud-name>/api-key`. Copy the 
 `use` lets Shroud spend the key on the agent's behalf. The agent itself gets a 403 if it tries to read the value.
 
 ```bash
-1claw policy create --principal-type agent --principal-id <agent-id> \
+1claw policy create --vault $VAULT --principal-type agent --principal-id $AGENT \
   --path "providers/<shroud-name>/*" --permissions use
 ```
 
 Now remove the old route. Find the `<MODEL_KEY>` read policy, delete it, then delete the old secret:
 
 ```bash
-1claw policy list
-1claw policy delete <model-key-read-policy-id>
-1claw secret delete <MODEL_KEY>
+1claw policy list --vault $VAULT
+1claw policy delete <model-key-read-policy-id> --vault $VAULT
+1claw secret delete <MODEL_KEY> --vault $VAULT
 ```
 
 ## 4. Point the model call at Shroud
@@ -119,6 +125,8 @@ Stop the dev server, run `npm run dev`, and reload.
 - The panel says **Stage 2 / 2**. Your model provider reads **Used by Shroud**.
 - Send a message. Replies that came through Shroud carry an **Inspected by Shroud** tag. Hover it to see the headers Shroud returned.
 - A 403 naming the model means it is not on Shroud's list for your provider. Set `LLM_MODEL` in `.env` to one that is: <https://docs.1claw.co/docs/reference/shroud-supported-models>.
+- A 400 saying "Please provide a supported model" means your org has LLM Token Billing on (see the note at the top).
+- Run `npm run lab:check`. Every line should be a green tick.
 
 ## 6. Turn on the guardrails
 
@@ -152,15 +160,15 @@ Shroud proxies LLM providers. ElevenLabs is not one of them, so the voice key st
 To get the ElevenLabs key out of the app's memory as well, 1Claw has a separate feature: **Execution Intents** (Pro plan and up). You create an HTTP binding that points at the vault secret, and 1Claw makes the ElevenLabs call and injects the key server-side:
 
 ```bash
-1claw agent update <agent-id> --execution-intents true
+1claw agent update $AGENT --execution-intents true
 
-curl -X POST "https://api.1claw.co/v1/agents/<agent-id>/bindings" \
+curl -X POST "https://api.1claw.co/v1/agents/$AGENT/bindings" \
   -H "Authorization: Bearer <your-token>" -H "Content-Type: application/json" \
   -d '{
     "name": "elevenlabs",
     "binding_type": "http",
     "config": { "base_url": "https://api.elevenlabs.io", "auth_type": "header", "auth_header": "xi-api-key" },
-    "credential_source": { "type": "vault_ref", "vault_id": "<vault-id>", "path": "ELEVENLABS_API_KEY" },
+    "credential_source": { "type": "vault_ref", "vault_id": "'"$VAULT"'", "path": "ELEVENLABS_API_KEY" },
     "guardrails": { "allowed_hosts": ["api.elevenlabs.io"], "allowed_paths": ["/v1/text-to-speech/*"] }
   }'
 ```

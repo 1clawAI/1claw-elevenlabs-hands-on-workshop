@@ -6,7 +6,9 @@
 | [1 · Vault](01-vault.md) | Move the keys into a 1Claw vault and read them as an agent | 20 min |
 | [2 · Shroud](02-shroud.md) | Route model calls through Shroud so the app never holds the model key | 20 min |
 
-Setup and checkpoints are in the [main README](../README.md).
+Setup is in the [main README](../README.md).
+
+If you get stuck: `npm run lab:check` says what is wrong, and `npm run lab:1` or `npm run lab:2` does that part for you.
 
 ## Provider names
 
