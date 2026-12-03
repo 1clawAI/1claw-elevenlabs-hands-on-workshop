@@ -1,0 +1,5 @@
+# Keep coding agents out of real env files. The template stays readable.
+.env
+.env.*
+!.env.example
+.1claw/

@@ -1,0 +1,184 @@
+# Part 1 · Move the keys into a 1Claw vault
+
+**Time:** 20 minutes. **Goal:** no provider key on disk. The app signs in to 1Claw as an agent and reads the two keys at runtime.
+
+You change one file: `lib/secrets.ts`.
+
+## 1. Install the CLI and sign in
+
+```bash
+npm install -g @1claw/cli
+1claw login
+```
+
+`1claw login` opens the browser. (Homebrew also works: `brew install 1clawAI/tap/oneclaw`.)
+
+## 2. Create a vault and make it your default
+
+```bash
+1claw vault create elevenlabs-workshop
+```
+
+The CLI prints `Vault created: elevenlabs-workshop (<vault-id>)`. Copy the ID, then:
+
+```bash
+1claw vault link <vault-id>
+```
+
+## 3. Import the `.env` file
+
+Preview first. The table shows each variable, its vault path and the length of its value, never the value:
+
+```bash
+1claw import .env --dry-run
+```
+
+You should see two rows: `ELEVENLABS_API_KEY` and `OPENAI_API_KEY`. Each is stored at a path equal to its name. Now do it for real:
+
+```bash
+1claw import .env
+1claw secret list
+```
+
+Both keys are now encrypted in the vault.
+
+## 4. Give the app its own identity
+
+A person signed in to import the keys. The app should not use that person's access. Register an agent for it:
+
+```bash
+1claw agent create workshop-chatbot
+```
+
+The CLI prints the agent's ID and an API key that starts with `ocv_`. **The key is shown once.** Keep that terminal open.
+
+A new agent can read nothing. Grant it read access to exactly the two paths it needs:
+
+```bash
+1claw policy create --principal-type agent --principal-id <agent-id> \
+  --path ELEVENLABS_API_KEY --permissions read
+
+1claw policy create --principal-type agent --principal-id <agent-id> \
+  --path OPENAI_API_KEY --permissions read
+```
+
+## 5. Take the keys out of `.env`
+
+Open `.env`. **Delete** the `ELEVENLABS_API_KEY` and `OPENAI_API_KEY` lines, and fill in:
+
+```bash
+ONECLAW_VAULT_ID=<vault-id>
+ONECLAW_AGENT_ID=<agent-id>
+ONECLAW_AGENT_API_KEY=ocv_...
+```
+
+## 6. Point the app at the vault
+
+`@1claw/sdk` is already in `package.json`. Replace the contents of `lib/secrets.ts` with:
+
+```ts
+import { createClient } from "@1claw/sdk";
+
+export type SecretName = "ELEVENLABS_API_KEY" | "OPENAI_API_KEY";
+
+/** Where getSecret() reads from. The status panel in the UI shows this. */
+export const SECRET_STORE: "env" | "vault" = "vault";
+
+export class SecretError extends Error {
+  constructor(
+    public secret: SecretName,
+    message: string,
+  ) {
+    super(message);
+    this.name = "SecretError";
+  }
+}
+
+// `1claw import .env` stores each variable at a path equal to its name.
+const VAULT_PATHS: Record<SecretName, string> = {
+  ELEVENLABS_API_KEY: "ELEVENLABS_API_KEY",
+  OPENAI_API_KEY: "OPENAI_API_KEY",
+};
+
+// Keep values in memory for a few minutes: fewer vault reads, and a rotated
+// key is picked up without a restart.
+const CACHE_TTL_MS = 5 * 60 * 1000;
+const cache = new Map<SecretName, { value: string; expires: number }>();
+
+let client: ReturnType<typeof createClient> | undefined;
+
+function vault() {
+  const vaultId = process.env.ONECLAW_VAULT_ID;
+  const agentId = process.env.ONECLAW_AGENT_ID;
+  const apiKey = process.env.ONECLAW_AGENT_API_KEY;
+  if (!vaultId || !agentId || !apiKey) return undefined;
+
+  // The SDK exchanges the agent key for a short-lived token and refreshes it.
+  client ??= createClient({ baseUrl: "https://api.1claw.co", agentId, apiKey });
+  return { client, vaultId };
+}
+
+export async function getSecret(name: SecretName): Promise<string> {
+  const hit = cache.get(name);
+  if (hit && hit.expires > Date.now()) return hit.value;
+
+  const v = vault();
+  if (!v) {
+    throw new SecretError(name, "Set ONECLAW_VAULT_ID, ONECLAW_AGENT_ID and ONECLAW_AGENT_API_KEY in .env.");
+  }
+
+  const { data, error, meta } = await v.client.secrets.get(v.vaultId, VAULT_PATHS[name]);
+  if (error || !data) {
+    throw new SecretError(
+      name,
+      `1Claw refused ${VAULT_PATHS[name]} (${meta?.status ?? "no response"}): ${error?.message ?? "empty response"}`,
+    );
+  }
+
+  cache.set(name, { value: data.value, expires: Date.now() + CACHE_TTL_MS });
+  return data.value;
+}
+```
+
+Short on time? `npm run solution -- 1` writes this file for you.
+
+## 7. Restart and check
+
+Stop the dev server, run `npm run dev` again, and reload the page.
+
+- The panel says **Stage 1 / 2** and both keys read **1Claw vault**.
+- If a **Fix** line appears, a raw key is still in `.env`. Delete it and restart.
+- Send a message. It works exactly as before.
+
+## 8. See what you gained
+
+**An audit trail.** Every read is recorded with the agent that made it:
+
+```bash
+1claw audit list --action secret.read
+```
+
+**A kill switch that does not touch the provider key.** List the policies, delete the ElevenLabs one, and restart the dev server (the app caches values for five minutes):
+
+```bash
+1claw policy list
+1claw policy delete <policy-id>
+```
+
+The bot still answers in text, and the voice request is now refused by 1Claw (a red notice in the chat). The ElevenLabs key itself was never rotated. Re-create the policy from step 4 to restore the voice.
+
+## What is still in `.env`
+
+One credential: the agent key. Compared with what was there before, it:
+
+- can read two paths in one vault, and nothing else
+- can be revoked or given an expiry (`1claw agent create --api-key-expires-at 30d`) without touching ElevenLabs or OpenAI
+- leaves an audit record every time it is used
+
+## What is still exposed
+
+The app still fetches both raw keys into memory, and every prompt still goes straight to the model provider with nothing inspecting it. Part 2 fixes that for the model.
+
+**Free plan note:** the free plan covers this workshop (1 vault, 1 agent, 10 secrets) and includes 100 API calls a month. The cache in `getSecret()` keeps a session to a handful of calls.
+
+Next: [Part 2 · Put the model traffic behind Shroud](02-shroud.md)
