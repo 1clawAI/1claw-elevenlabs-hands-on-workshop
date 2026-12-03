@@ -1,5 +1,5 @@
 import { LLM_ROUTE } from "@/lib/llm";
-import { LLM_MODEL, LLM_PROVIDER, PROVIDERS } from "@/lib/providers";
+import { LLM_MODEL, LLM_PROVIDER, PROVIDERS, SHROUD_BILLING } from "@/lib/providers";
 import { SECRET_STORE } from "@/lib/secrets";
 import type { AppStatus, KeyStatus } from "@/lib/status";
 
@@ -23,7 +23,7 @@ export function GET() {
       name: provider.keyName,
       provider: provider.label,
       usedFor: "Replies",
-      location: viaShroud ? "shroud" : SECRET_STORE,
+      location: viaShroud ? (SHROUD_BILLING === "1claw" ? "billed" : "shroud") : SECRET_STORE,
       rawKeyInEnv: Boolean(process.env[provider.keyName]),
     },
   ];
@@ -41,6 +41,11 @@ export function GET() {
   }
   if (viaShroud && SECRET_STORE === "env") {
     warnings.push("LLM traffic goes through Shroud, but lib/secrets.ts still reads .env. Finish Part 1 first.");
+  }
+  if (viaShroud && SHROUD_BILLING === "1claw" && !provider.billedModel) {
+    warnings.push(
+      `1Claw billing does not offer ${provider.label} models yet. Set LLM_PROVIDER to openai or anthropic, or set SHROUD_BILLING=own-key.`,
+    );
   }
   if (stage > 0) {
     const raw = ["ELEVENLABS_API_KEY", ...Object.values(PROVIDERS).map((p) => p.keyName)];

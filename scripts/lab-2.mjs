@@ -3,6 +3,8 @@
 //   npm run lab:2              do it (asks before deleting anything)
 //   npm run lab:2 -- --dry-run show what it would do
 //   npm run lab:2 -- --yes     don't ask
+//   npm run lab:2 -- --billing=1claw    1Claw pays for model tokens (no provider key)
+//   npm run lab:2 -- --billing=own-key  Shroud uses your key from the vault (default)
 // Safe to re-run. Needs Lab 1 done first (run npm run lab:1 if not).
 
 import {
@@ -10,6 +12,7 @@ import {
   agentClient,
   agentPolicies,
   applyCheckpoint,
+  billingMode,
   bold,
   codeStage,
   confirm,
@@ -21,12 +24,16 @@ import {
   humanClient,
   LabError,
   main,
+  modelFor,
   must,
+  normBilling,
   PROVIDERS,
   readEnv,
   resolveProvider,
   say,
   secretPaths,
+  tokenBillingOn,
+  writeEnv,
 } from "./lib/lab.mjs";
 
 let pingFailed = false;
@@ -49,6 +56,33 @@ await main(async () => {
   const shroudPath = `providers/${provider.shroud}/api-key`;
   say.ok(`Vault ${vault.id}, agent ${agent.id}, provider ${provider.label}`);
 
+  // 0. Who pays for the model tokens
+  const mode = billingMode(env);
+  say.step(mode === "1claw" ? "Billing: 1Claw pays for model tokens (no provider key)" : "Billing: Shroud uses your own key from the vault");
+  const billingOn = await tokenBillingOn(client);
+  if (mode === "1claw") {
+    if (!provider.billedModel) {
+      throw new LabError(
+        `1Claw billing does not offer ${provider.label} models yet. Either run npm run lab:2 -- --billing=own-key,\n` +
+          "  or set LLM_PROVIDER=openai or anthropic in .env (with 1Claw billing you need no key for it) and run this again.",
+      );
+    }
+    if (billingOn === false) {
+      throw new LabError(
+        "LLM Token Billing is off for your 1Claw org. Turn it on in the dashboard (Settings → Billing → LLM Token Billing),\n" +
+          "  or run npm run lab:2 -- --billing=own-key to use your own key instead.",
+      );
+    }
+    say.ok(`LLM Token Billing is on. Model: ${modelFor(providerId, env, mode)}`);
+  } else if (billingOn) {
+    say.warn(
+      "Your org also has LLM Token Billing on. When we tested, Shroud then billed through 1Claw and ignored the\n" +
+        "    vault key. If the check at the end fails, run npm run lab:2 -- --billing=1claw.",
+    );
+  } else {
+    say.ok("Shroud will use the key in your vault");
+  }
+
   // 1. Shroud on
   say.step("Turn Shroud on for the agent");
   if (agent.shroud_enabled) {
@@ -63,7 +97,9 @@ await main(async () => {
   // 2. Key to the path Shroud reads
   say.step(`Copy the model key to ${shroudPath}`);
   const paths = await secretPaths(client, vault.id);
-  if (paths.has(shroudPath)) {
+  if (mode === "1claw") {
+    say.skip("Not needed: 1Claw pays the provider");
+  } else if (paths.has(shroudPath)) {
     say.skip("Already there");
   } else if (!paths.has(provider.key)) {
     throw new LabError(`Neither ${shroudPath} nor ${provider.key} is in the vault. Run npm run lab:1 first.`);
@@ -79,7 +115,9 @@ await main(async () => {
   say.step(`Let Shroud use the key: grant "use" on providers/${provider.shroud}/*`);
   const pattern = `providers/${provider.shroud}/*`;
   let policies = await agentPolicies(client, vault.id, agent.id);
-  if (policies.some((p) => p.permissions.includes("use") && covers(p.secret_path_pattern, shroudPath))) {
+  if (mode === "1claw") {
+    say.skip("Not needed: there is no provider key to use");
+  } else if (policies.some((p) => p.permissions.includes("use") && covers(p.secret_path_pattern, shroudPath))) {
     say.skip("Already allowed");
   } else {
     await act(
@@ -98,7 +136,13 @@ await main(async () => {
   const oldSecret = (await secretPaths(client, vault.id)).has(provider.key);
   if (!oldReads.length && !oldSecret) {
     say.skip("Already removed");
-  } else if (await confirm(`Delete the agent's read policy on ${provider.key} and the old ${provider.key} secret?`)) {
+  } else if (
+    await confirm(
+      mode === "1claw"
+        ? `Delete the agent's read policy on ${provider.key} and the ${provider.key} secret? With 1Claw billing it is not used.`
+        : `Delete the agent's read policy on ${provider.key} and the old ${provider.key} secret?`,
+    )
+  ) {
     for (const p of oldReads) {
       await act(`1claw policy delete ${p.id} --vault ${vault.id}`, async () => {
         done(await client.access.revoke(vault.id, p.id), "Deleting the read policy");
@@ -115,7 +159,16 @@ await main(async () => {
     say.warn("Left in place. The app still works, but the agent can still read the raw model key.");
   }
 
-  // 5. Code
+  // 5. .env: record the billing choice for the app
+  if (normBilling(env.SHROUD_BILLING) !== mode) {
+    say.step(`Set SHROUD_BILLING=${mode} in .env`);
+    await act("edit .env   (a copy is saved as .env.backup)", async () => {
+      writeEnv({ set: { SHROUD_BILLING: mode } }, "Lab 2: who pays for model tokens (own-key or 1claw)");
+      say.ok(`SHROUD_BILLING=${mode}`);
+    });
+  }
+
+  // 6. Code
   say.step("Point the model calls at Shroud (lib/llm.ts, lib/secrets.ts)");
   if (codeStage() >= 2) {
     say.skip("The code already uses Shroud");
@@ -126,26 +179,30 @@ await main(async () => {
     });
   }
 
-  // 6. Prove it
-  say.step("Check: the agent can no longer read the model key, but Shroud can use it");
+  // 7. Prove it
+  say.step("Check: send one prompt through Shroud as the agent");
   if (DRY_RUN) {
     say.skip("dry run: skipped");
   } else {
-    const as = agentClient(env, baseUrl);
-    const read = await as.secrets.get(vault.id, shroudPath);
-    if (read.data) say.warn(`The agent can still read ${shroudPath}. Check its policies for a read grant on that path.`);
-    else say.ok(`The agent cannot read ${shroudPath} (${read.meta?.status})`);
+    if (mode === "own-key") {
+      const as = agentClient(env, baseUrl);
+      const read = await as.secrets.get(vault.id, shroudPath);
+      if (read.data) say.warn(`The agent can still read ${shroudPath}. Check its policies for a read grant on that path.`);
+      else say.ok(`The agent cannot read ${shroudPath} (${read.meta?.status})`);
+    }
 
-    const res = await shroudPing(providerId, env);
+    const res = await shroudPing(providerId, env, modelFor(providerId, env, mode));
     if (res.ok) say.ok(`Shroud answered with ${provider.label} (${res.status})`);
     else {
       say.warn(`Shroud returned ${res.status}: ${res.message}`);
-      if (res.viaStripe) {
+      if (res.viaStripe && mode === "own-key") {
         say.info(
-          "  This org has 1Claw LLM Token Billing on, so Shroud sent the request through Stripe's AI gateway\n" +
-            "    instead of using the key in your vault, and that gateway rejected the model. Use a fresh 1Claw\n" +
-            "    account for the workshop, or turn LLM Token Billing off for this org.",
+          "  Shroud sent the request through 1Claw billing (Stripe's AI gateway) instead of using the key in\n" +
+            "    your vault, and the gateway refused the model. Run npm run lab:2 -- --billing=1claw with OpenAI or\n" +
+            "    Anthropic, or turn LLM Token Billing off for this org.",
         );
+      } else if (res.viaStripe) {
+        say.info("  1Claw billing refused this model. Set LLM_MODEL in .env to one it accepts, such as gpt-4o-mini or claude-sonnet-4-6.");
       }
       pingFailed = true;
     }
@@ -164,10 +221,8 @@ await main(async () => {
 });
 
 /** One tiny request through Shroud as the agent. */
-async function shroudPing(providerId, env) {
+async function shroudPing(providerId, env, model) {
   const provider = PROVIDERS[providerId];
-  const model =
-    env.LLM_MODEL || { openai: "gpt-4o-mini", anthropic: "claude-opus-5-5", gemini: "gemini-3.5-flash-lite" }[providerId];
   const headers = {
     "X-Shroud-Agent-Key": `${env.ONECLAW_AGENT_ID}:${env.ONECLAW_AGENT_API_KEY}`,
     "X-Shroud-Provider": provider.shroud,

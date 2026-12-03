@@ -5,7 +5,7 @@ Darkclaw is a voice chat bot. Type to it, or press **Call Darkclaw** and talk: a
 It starts with its API keys in a `.env` file. In about an hour you will:
 
 1. **Move the keys into a 1Claw vault**, so they are no longer on disk.
-2. **Put the model behind 1Claw Shroud**, so the app never holds the model key and every prompt is inspected.
+2. **Put the model behind 1Claw Shroud**, so the app never holds the model key and every prompt is inspected. Shroud pays the provider with your key from the vault, or 1Claw bills you for the tokens and there is no model key at all.
 
 ## You need
 
@@ -51,7 +51,8 @@ Or let a script do a whole part for you. Each one shows the `1claw` command for 
 
 ```bash
 npm run lab:1   # Part 1: vault, keys, agent, policies, .env and code
-npm run lab:2   # Part 2: Shroud, the "use" policy and code (asks before deleting)
+npm run lab:2   # Part 2 with your own model key (asks before deleting)
+npm run lab:2 -- --billing=1claw   # Part 2 with 1Claw paying for model tokens: no model key at all
 ```
 
 Add `-- --dry-run` to see what a script would do without changing anything. Before changing `.env`, the scripts save a copy as `.env.backup`.

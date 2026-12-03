@@ -6,11 +6,26 @@ Shroud is 1Claw's LLM proxy. The app sends its chat request to `shroud.1claw.co`
 
 You change one file: `lib/llm.ts`.
 
-> **Stuck?** `npm run lab:check` tells you what is wrong. `npm run lab:2` does this whole part for you (it asks before deleting anything) and finishes by sending one test prompt through Shroud.
+> **Stuck?** `npm run lab:check` tells you what is wrong. `npm run lab:2` does this whole part for you (it asks before deleting anything) and finishes by sending one test prompt through Shroud. Add `-- --billing=1claw` for option B below.
 
 > **Check your plan first.** 1Claw's pricing page lists the Shroud LLM Proxy under the Business plan, while the Shroud product page offers a free start. If step 1 or your first chat request is refused for plan reasons, that is why.
->
-> **Use an account without LLM Token Billing.** If your 1Claw org has LLM Token Billing turned on, Shroud sends model calls through Stripe's AI gateway instead of using the key in your vault, and that gateway refuses some models (it refused `gemini-3.5-flash-lite` when we tested). A fresh workshop account does not have it on.
+
+## Choose who pays for the model
+
+| | **A · Your own key** (default) | **B · 1Claw billing** |
+| --- | --- | --- |
+| Who pays the provider | You, with the key from Part 1 | 1Claw, through LLM Token Billing (billed by Stripe) |
+| Model key afterwards | In the vault, usable only by Shroud | Gone. There is no model key anywhere |
+| Providers | OpenAI, Anthropic, Gemini | OpenAI and Anthropic. Not Gemini yet |
+| Default model | `gpt-4o-mini` / `claude-opus-5-5` / `gemini-3.5-flash-lite` | `gpt-4o-mini` / `claude-sonnet-4-6` |
+| You need | Nothing extra | LLM Token Billing turned on: dashboard → **Settings → Billing → LLM Token Billing** |
+
+Steps 2 and 3 below are for **option A** only. **Option B** skips them and sets one line in `.env` instead.
+
+Two things we saw when testing (December 2026):
+
+- **An org with LLM Token Billing on always uses it.** Shroud ignored the key in the vault, so option A did not work in that org. Pick option B there.
+- **Gemini through Shroud did not work either way.** 1Claw billing refused every Gemini model, and with a Gemini key Shroud returned `503` on every model, while Google accepted the same key directly. If you use Gemini and Shroud refuses it, switch `LLM_PROVIDER` to `openai` or `anthropic` and use option B, which needs no key from you.
 
 The commands below use the `$VAULT` and `$AGENT` variables from Part 1. In a new terminal, set them again: `VAULT=<vault-id>` and `AGENT=<agent-id>` (both are in `.env` as `ONECLAW_VAULT_ID` and `ONECLAW_AGENT_ID`).
 
@@ -20,7 +35,7 @@ The commands below use the `$VAULT` and `$AGENT` variables from Part 1. In a new
 1claw agent update $AGENT --shroud true
 ```
 
-## 2. Move the model key to the path Shroud looks in
+## 2. Move the model key to the path Shroud looks in (option A)
 
 Below, `<MODEL_KEY>` and `<shroud-name>` come from the [provider table](README.md#provider-names). For OpenAI they are `OPENAI_API_KEY` and `openai`. For Gemini the Shroud name is `google`.
 
@@ -30,7 +45,7 @@ Shroud resolves a provider key from `providers/<shroud-name>/api-key`. Copy the 
 1claw secret get <MODEL_KEY> --vault $VAULT --quiet | 1claw secret set providers/<shroud-name>/api-key --vault $VAULT --stdin
 ```
 
-## 3. Swap `read` for `use`
+## 3. Swap `read` for `use` (option A)
 
 `use` lets Shroud spend the key on the agent's behalf. The agent itself gets a 403 if it tries to read the value.
 
@@ -40,6 +55,22 @@ Shroud resolves a provider key from `providers/<shroud-name>/api-key`. Copy the 
 ```
 
 Now remove the old route. Find the `<MODEL_KEY>` read policy, delete it, then delete the old secret:
+
+```bash
+1claw policy list --vault $VAULT
+1claw policy delete <model-key-read-policy-id> --vault $VAULT
+1claw secret delete <MODEL_KEY> --vault $VAULT
+```
+
+### Option B instead of steps 2 and 3
+
+Add one line to `.env`:
+
+```bash
+SHROUD_BILLING=1claw
+```
+
+Then remove the model key, which nothing uses any more:
 
 ```bash
 1claw policy list --vault $VAULT
@@ -106,7 +137,15 @@ function agentKey(): string {
 + });
 ```
 
-Neither request body changes. Shroud speaks both formats.
+In the same `claude` function, delete the two fallback lines from the request. Shroud's routes refuse that beta option (`fallbacks: Extra inputs are not permitted`):
+
+```diff
+-         // If a safety classifier declines, let the API retry on a fallback model.
+-         betas: ["server-side-fallback-2026-07-01"],
+-         fallbacks: "default",
+```
+
+Nothing else in either request changes. Shroud speaks both formats, and the code is the same for options A and B: who pays is decided by `SHROUD_BILLING` and your 1Claw org, not by the app.
 
 **e. Tidy `lib/secrets.ts`** so the app cannot even name a model key. Change the type to:
 
@@ -122,10 +161,10 @@ Short on time? `npm run solution -- 2` writes both files for you.
 
 Stop the dev server, run `npm run dev`, and reload.
 
-- The panel says **Stage 2 / 2**. Your model provider reads **Used by Shroud**.
+- The panel says **Stage 2 / 2**. Your model provider reads **Used by Shroud** (option A) or **Billed by 1Claw** (option B).
 - Send a message. Replies that came through Shroud carry an **Inspected by Shroud** tag. Hover it to see the headers Shroud returned.
 - A 403 naming the model means it is not on Shroud's list for your provider. Set `LLM_MODEL` in `.env` to one that is: <https://docs.1claw.co/docs/reference/shroud-supported-models>.
-- A 400 saying "Please provide a supported model" means your org has LLM Token Billing on (see the note at the top).
+- A 400 saying "Please provide a supported model" came from 1Claw billing. With option A, your org has LLM Token Billing on, so switch to option B. With option B, the model is not one it offers: use `gpt-4o-mini` or `claude-sonnet-4-6`.
 - Run `npm run lab:check`. Every line should be a green tick.
 
 ## 6. Turn on the guardrails
@@ -180,7 +219,7 @@ This is an extension exercise, not part of the tested path: the 1Claw docs do no
 | | Start | After Part 1 | After Part 2 |
 | --- | --- | --- | --- |
 | ElevenLabs key | Plaintext in `.env` | Vault, read at runtime | Vault, read at runtime |
-| Model key | Plaintext in `.env` | Vault, read at runtime | Vault, used by Shroud, unreadable by the app |
+| Model key | Plaintext in `.env` | Vault, read at runtime | A: vault, used by Shroud, unreadable by the app. B: none |
 | On disk | Two provider keys | One scoped agent key | One scoped agent key |
 | Prompts inspected | No | No | Yes |
 | Audit trail | None | Every read | Every read and every model call |

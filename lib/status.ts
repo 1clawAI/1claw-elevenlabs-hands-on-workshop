@@ -1,6 +1,6 @@
 // Shared shape of GET /api/status. It reports WHERE each key lives, never its value.
 
-export type KeyLocation = "env" | "vault" | "shroud";
+export type KeyLocation = "env" | "vault" | "shroud" | "billed";
 
 export type KeyStatus = {
   name: string;

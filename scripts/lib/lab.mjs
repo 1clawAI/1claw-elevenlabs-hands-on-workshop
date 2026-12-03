@@ -15,11 +15,37 @@ export const VAULT_NAME = process.env.LAB_VAULT_NAME || "elevenlabs-workshop";
 export const AGENT_NAME = process.env.LAB_AGENT_NAME || "workshop-chatbot";
 export const VOICE_KEY = "ELEVENLABS_API_KEY";
 
+// Keep in step with lib/providers.ts. billedModel: the default when 1Claw bills
+// the tokens; none means 1Claw billing takes no model from that provider.
 export const PROVIDERS = {
-  openai: { label: "OpenAI", key: "OPENAI_API_KEY", shroud: "openai" },
-  anthropic: { label: "Anthropic", key: "ANTHROPIC_API_KEY", shroud: "anthropic" },
-  gemini: { label: "Google Gemini", key: "GEMINI_API_KEY", shroud: "google" },
+  openai: { label: "OpenAI", key: "OPENAI_API_KEY", shroud: "openai", model: "gpt-4o-mini", billedModel: "gpt-4o-mini" },
+  anthropic: { label: "Anthropic", key: "ANTHROPIC_API_KEY", shroud: "anthropic", model: "claude-opus-5-5", billedModel: "claude-sonnet-4-6" },
+  gemini: { label: "Google Gemini", key: "GEMINI_API_KEY", shroud: "google", model: "gemini-3.5-flash-lite" },
 };
+
+/** "1claw" or "own-key" from a SHROUD_BILLING value. Same rule as lib/providers.ts. */
+export const normBilling = (value) => (/^(1claw|token|billed)/i.test((value ?? "").trim()) ? "1claw" : "own-key");
+
+/** Part 2: who pays for model tokens. --billing=... wins over SHROUD_BILLING in .env. */
+export function billingMode(env) {
+  const flag = [...flags].find((f) => f.startsWith("--billing="))?.split("=")[1];
+  if (flag !== undefined && !/^(1claw|token|billed|own-key|own)$/i.test(flag)) {
+    throw new LabError(`--billing=${flag} is not valid. Use --billing=1claw or --billing=own-key.`);
+  }
+  return normBilling(flag ?? env.SHROUD_BILLING);
+}
+
+/** The model the app will use, mirroring LLM_MODEL in lib/providers.ts. */
+export function modelFor(providerId, env, mode) {
+  const p = PROVIDERS[providerId];
+  return env.LLM_MODEL || (mode === "1claw" && p.billedModel) || p.model;
+}
+
+/** Whether the org has 1Claw LLM Token Billing turned on. Undefined if it could not tell. */
+export async function tokenBillingOn(client) {
+  const res = await client.billing.llmTokenBilling();
+  return res.data ? Boolean(res.data.enabled) : undefined;
+}
 
 export const flags = new Set(process.argv.slice(2));
 export const DRY_RUN = flags.has("--dry-run");

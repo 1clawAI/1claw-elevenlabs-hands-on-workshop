@@ -2,9 +2,10 @@
 // WORKSHOP · PART 2 SOLUTION
 //
 // LLM traffic now goes through 1Claw Shroud. The app no longer fetches the
-// provider key at all: it identifies itself as an agent, and Shroud resolves
-// the key from the vault (providers/<provider>/api-key), inspects the prompt
-// and the reply, and forwards the request.
+// provider key at all: it identifies itself as an agent, and Shroud inspects
+// the prompt and the reply and forwards the request. Who pays for the tokens
+// is set in .env, not here (SHROUD_BILLING): your key from the vault
+// (providers/<provider>/api-key), or 1Claw's LLM Token Billing.
 // ─────────────────────────────────────────────────────────────────────────────
 
 import Anthropic from "@anthropic-ai/sdk";
@@ -80,9 +81,7 @@ async function claude({ system, messages }: ChatRequest, signal?: AbortSignal): 
           messages,
           // Short spoken replies: keep thinking light so the voice starts sooner.
           output_config: { effort: "low" },
-          // If a safety classifier declines, let the API retry on a fallback model.
-          betas: ["server-side-fallback-2026-07-01"],
-          fallbacks: "default",
+          // No server-side fallback beta here: Shroud's routes reject it.
         },
         { signal },
       )
@@ -91,10 +90,20 @@ async function claude({ system, messages }: ChatRequest, signal?: AbortSignal): 
     return { text: claudeEventsToText(events), headers: response.headers };
   } catch (err) {
     if (err instanceof Anthropic.APIError) {
-      const detail = (err.error as { error?: { message?: string } } | undefined)?.error?.message;
-      throw new LlmError(err.status ?? 502, detail || err.message);
+      throw new LlmError(err.status ?? 502, anthropicMessage(err));
     }
     throw err;
+  }
+}
+
+/** The provider's own message, whether the SDK parsed the error body or not. */
+function anthropicMessage(err: InstanceType<typeof Anthropic.APIError>): string {
+  const parsed = (err.error as { error?: { message?: string } } | undefined)?.error?.message;
+  if (parsed) return parsed;
+  try {
+    return (JSON.parse(err.message) as { error?: { message?: string } }).error?.message ?? err.message;
+  } catch {
+    return err.message;
   }
 }
 

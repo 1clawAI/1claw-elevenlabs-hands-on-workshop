@@ -15,10 +15,13 @@ import {
   findVault,
   humanClient,
   LabError,
+  modelFor,
+  normBilling,
   PROVIDERS,
   readEnv,
   resolveProvider,
   say,
+  tokenBillingOn,
   VOICE_KEY,
 } from "./lib/lab.mjs";
 
@@ -97,7 +100,13 @@ if (vault?.id !== env.ONECLAW_VAULT_ID || agent?.id !== env.ONECLAW_AGENT_ID) fi
 const policies = await agentPolicies(client, vault.id, agent.id);
 const allowed = (perm, path) => policies.some((p) => p.permissions.includes(perm) && covers(p.secret_path_pattern, path));
 const shroudPath = `providers/${provider.shroud}/api-key`;
-const needs = stage === 1 ? [[VOICE_KEY, "read"], [provider.key, "read"]] : [[VOICE_KEY, "read"], [shroudPath, "use"]];
+const billing = normBilling(env.SHROUD_BILLING);
+const needs =
+  stage === 1
+    ? [[VOICE_KEY, "read"], [provider.key, "read"]]
+    : billing === "1claw"
+      ? [[VOICE_KEY, "read"]]
+      : [[VOICE_KEY, "read"], [shroudPath, "use"]];
 for (const [path, perm] of needs) {
   if (allowed(perm, path)) say.ok(`Policy: agent may ${perm} ${path}`);
   else
@@ -109,6 +118,18 @@ for (const [path, perm] of needs) {
 if (stage === 2) {
   if (agent.shroud_enabled) say.ok("Shroud is on for the agent");
   else fail("Shroud is off for the agent", `1claw agent update ${agent.id} --shroud true`);
+  const billingOn = await tokenBillingOn(client).catch(() => undefined);
+  if (billing === "1claw") {
+    say.ok(`Billing: 1Claw pays for model tokens (model ${modelFor(providerId, env, billing)})`);
+    if (billingOn === false)
+      fail("SHROUD_BILLING=1claw, but LLM Token Billing is off for your org", "turn it on in the dashboard (Settings → Billing), or set SHROUD_BILLING=own-key");
+    if (!provider.billedModel)
+      fail(`1Claw billing does not offer ${provider.label} models yet`, "set LLM_PROVIDER=openai or anthropic, or SHROUD_BILLING=own-key");
+  } else {
+    say.ok("Billing: Shroud uses your own key from the vault");
+    if (billingOn)
+      say.warn("Your org has LLM Token Billing on. When we tested, Shroud then ignored the vault key. If replies fail, set SHROUD_BILLING=1claw.");
+  }
   if (allowed("read", provider.key)) say.warn(`The agent can still read ${provider.key}. Lab 2 step 3 removes that policy.`);
 }
 

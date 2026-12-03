@@ -13,7 +13,7 @@ const STAGES = [
   },
   {
     title: "Model traffic behind Shroud",
-    body: "Shroud holds the model key and inspects every prompt. The app never sees it.",
+    body: "Shroud inspects every prompt and pays with your vault key or 1Claw billing. The app holds no model key.",
     guide: "workshop/02-shroud.md",
   },
 ];
@@ -22,6 +22,7 @@ const LOCATION: Record<KeyLocation, { label: string; detail: string }> = {
   env: { label: "Plaintext in .env", detail: "Readable by anything on this machine" },
   vault: { label: "1Claw vault", detail: "Fetched at runtime, held in memory" },
   shroud: { label: "Used by Shroud", detail: "The app cannot read it" },
+  billed: { label: "Billed by 1Claw", detail: "No model key anywhere: 1Claw pays the provider" },
 };
 
 export default function KeyPanel({ status, failed }: { status: AppStatus | null; failed: boolean }) {

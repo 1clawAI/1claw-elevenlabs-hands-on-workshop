@@ -13,6 +13,12 @@ export type Provider = {
   shroudName: string;
   /** OpenAI-style chat completions endpoint. Anthropic uses its own SDK instead. */
   chatUrl?: string;
+  /**
+   * Default model when 1Claw bills the tokens (SHROUD_BILLING=1claw). That route
+   * goes through Stripe's AI gateway, which accepts fewer models. Undefined means
+   * the gateway takes no model from this provider.
+   */
+  billedModel?: string;
 };
 
 export const PROVIDERS: Record<ProviderId, Provider> = {
@@ -22,12 +28,14 @@ export const PROVIDERS: Record<ProviderId, Provider> = {
     defaultModel: "gpt-4o-mini",
     shroudName: "openai",
     chatUrl: "https://api.openai.com/v1/chat/completions",
+    billedModel: "gpt-4o-mini",
   },
   anthropic: {
     label: "Anthropic",
     keyName: "ANTHROPIC_API_KEY",
     defaultModel: "claude-opus-5-5",
     shroudName: "anthropic",
+    billedModel: "claude-sonnet-4-6",
   },
   gemini: {
     label: "Google Gemini",
@@ -51,7 +59,20 @@ function resolveProvider(): ProviderId {
 }
 
 export const LLM_PROVIDER: ProviderId = resolveProvider();
-export const LLM_MODEL = process.env.LLM_MODEL || PROVIDERS[LLM_PROVIDER].defaultModel;
+
+/**
+ * Part 2 only: who pays for the model tokens once calls go through Shroud.
+ *   own-key  Shroud uses your provider key from the vault (default)
+ *   1claw    1Claw bills the tokens (LLM Token Billing); no provider key at all
+ */
+export type ShroudBilling = "own-key" | "1claw";
+export const SHROUD_BILLING: ShroudBilling = /^(1claw|token|billed)/i.test(process.env.SHROUD_BILLING?.trim() ?? "")
+  ? "1claw"
+  : "own-key";
+
+const provider = PROVIDERS[LLM_PROVIDER];
+export const LLM_MODEL =
+  process.env.LLM_MODEL || (SHROUD_BILLING === "1claw" && provider.billedModel) || provider.defaultModel;
 
 export type ChatMessage = { role: "user" | "assistant"; content: string };
 export type ChatRequest = { system: string; messages: ChatMessage[] };
