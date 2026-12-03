@@ -32,7 +32,7 @@ export const PROVIDERS: Record<ProviderId, Provider> = {
   gemini: {
     label: "Google Gemini",
     keyName: "GEMINI_API_KEY",
-    defaultModel: "gemini-2.5-flash",
+    defaultModel: "gemini-3.5-flash-lite",
     shroudName: "google",
     chatUrl: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
   },

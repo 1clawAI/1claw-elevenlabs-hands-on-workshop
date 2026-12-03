@@ -30,6 +30,10 @@
 
 4. Send a message. The reply streams in as text, then ElevenLabs reads it aloud.
 
+5. Press **Call Darkclaw** and allow the microphone. Now just talk: when you pause, ElevenLabs transcribes what you said, the model answers, and the answer is spoken back. Press **Hang up** to end the call.
+
+   The accent is the `ELEVENLABS_ACCENT` setting in `.env` (default `German`; `none` turns it off).
+
 ## Look at what you just built
 
 The panel on the right says **Stage 0 / 2** and marks both keys **Plaintext in .env**.

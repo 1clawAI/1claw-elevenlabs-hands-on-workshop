@@ -233,7 +233,7 @@ code {
 .chat {
   display: flex;
   flex-direction: column;
-  height: min(40rem, calc(100vh - 7rem));
+  height: min(44rem, calc(100vh - 6rem));
   min-height: 28rem;
 }
 
@@ -454,6 +454,98 @@ code {
   cursor: default;
 }
 
+/* ── Call bar ─────────────────────────────────────────────────────────────── */
+
+.callbar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0 1.1rem 0.7rem;
+  min-height: 2.75rem;
+}
+
+.callbar.live {
+  padding: 0.5rem 0.5rem 0.5rem 0.9rem;
+  border: 1px solid var(--foreground);
+  border-radius: 6px;
+  background: var(--foreground);
+  color: #fff;
+}
+
+.callbar .btn {
+  align-self: auto;
+  min-width: 0;
+  padding: 0.6rem 1.1rem;
+  white-space: nowrap;
+}
+
+.btn-dark {
+  background: var(--foreground);
+}
+
+.btn-dark:hover:not(:disabled) {
+  background: #26262b;
+}
+
+.callbar-hint {
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+
+.callbar-status {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  min-width: 7.5rem;
+}
+
+.callbar-clock {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: rgb(255 255 255 / 0.65);
+}
+
+.pulse {
+  width: 9px;
+  height: 9px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.45);
+}
+
+.pulse.listening,
+.pulse.hearing {
+  background: #df171a;
+  animation: pulse 1.4s ease-out infinite;
+}
+
+@keyframes pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgb(223 23 26 / 0.7);
+  }
+  100% {
+    box-shadow: 0 0 0 9px rgb(223 23 26 / 0);
+  }
+}
+
+.meter {
+  flex: 1;
+  height: 4px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.18);
+  overflow: hidden;
+}
+
+.meter span {
+  display: block;
+  height: 100%;
+  background: var(--signature);
+  transform-origin: left;
+  transition: transform 0.08s linear;
+}
+
 /* ── Key panel ────────────────────────────────────────────────────────────── */
 
 .stage-pill {
@@ -653,7 +745,8 @@ code {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .typing {
+  .typing,
+  .pulse {
     animation: none;
   }
 }

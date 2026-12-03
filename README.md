@@ -1,6 +1,6 @@
 # 1Claw × ElevenLabs hands-on workshop
 
-A voice chat bot. You type, a model replies, and ElevenLabs reads the reply aloud.
+Darkclaw is a voice chat bot. Type to it, or press **Call Darkclaw** and talk: a model replies, and ElevenLabs reads the reply aloud (in a German accent, by default).
 
 It starts with its API keys in a `.env` file. In about an hour you will:
 
@@ -27,7 +27,7 @@ Open `.env` and fill in two keys: ElevenLabs, and your model provider. Then:
 npm run dev
 ```
 
-Open <http://localhost:3000> and say hello.
+Open <http://localhost:3000> and say hello. To talk instead of type, press **Call Darkclaw** and allow the microphone.
 
 ## Do the workshop
 
