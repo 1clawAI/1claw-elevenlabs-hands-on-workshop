@@ -179,7 +179,27 @@ await main(async () => {
     });
   }
 
-  // 7. Prove it
+  // 7. Guardrails (guide step 6). The CLI has no flag for these, so use the API.
+  say.step("Turn on the Shroud guardrails");
+  const current = (await client.agents.get(agent.id)).data?.shroud_config;
+  if (current) {
+    say.skip("This agent already has a Shroud config. Left as it is (change it in the dashboard).");
+  } else {
+    const guardrails = {
+      pii_policy: "redact",
+      injection_threshold: 0.7,
+      enable_secret_redaction: true,
+      allowed_providers: [provider.shroud],
+      allowed_models: [modelFor(providerId, env, mode)],
+      daily_budget_usd: 1,
+    };
+    await act("(no CLI command for this: set in the dashboard, or the script calls the 1Claw API)", async () => {
+      must(await client.agents.update(agent.id, { shroud_config: guardrails }), "Setting the Shroud config");
+      say.ok(`Redact personal data and secrets, block injection above 0.7, only ${guardrails.allowed_models[0]}, $1 a day`);
+    });
+  }
+
+  // 8. Prove it
   say.step("Check: send one prompt through Shroud as the agent");
   if (DRY_RUN) {
     say.skip("dry run: skipped");

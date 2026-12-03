@@ -51,7 +51,7 @@ Or let a script do a whole part for you. Each one shows the `1claw` command for 
 
 ```bash
 npm run lab:1   # Part 1: vault, keys, agent, policies, .env and code
-npm run lab:2   # Part 2 with your own model key (asks before deleting)
+npm run lab:2   # Part 2 with your own model key, guardrails included (asks before deleting)
 npm run lab:2 -- --billing=1claw   # Part 2 with 1Claw paying for model tokens: no model key at all
 ```
 
