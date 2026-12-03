@@ -33,7 +33,9 @@ Preview first. The table shows each variable, its vault path and the length of i
 1claw import .env --dry-run
 ```
 
-You should see two rows: `ELEVENLABS_API_KEY` and `OPENAI_API_KEY`. Each is stored at a path equal to its name. Now do it for real:
+You should see three rows: `ELEVENLABS_API_KEY`, your model key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or `GEMINI_API_KEY`) and `LLM_PROVIDER`. Each is stored at a path equal to its name. `LLM_PROVIDER` is a setting, not a secret; importing it is harmless. If you see a row with a 0-character value, comment that line out in `.env` first.
+
+Now do it for real:
 
 ```bash
 1claw import .env
@@ -41,6 +43,8 @@ You should see two rows: `ELEVENLABS_API_KEY` and `OPENAI_API_KEY`. Each is stor
 ```
 
 Both keys are now encrypted in the vault.
+
+Below, `<MODEL_KEY>` means your model key's name. See the [provider table](README.md#provider-names).
 
 ## 4. Give the app its own identity
 
@@ -59,12 +63,12 @@ A new agent can read nothing. Grant it read access to exactly the two paths it n
   --path ELEVENLABS_API_KEY --permissions read
 
 1claw policy create --principal-type agent --principal-id <agent-id> \
-  --path OPENAI_API_KEY --permissions read
+  --path <MODEL_KEY> --permissions read
 ```
 
 ## 5. Take the keys out of `.env`
 
-Open `.env`. **Delete** the `ELEVENLABS_API_KEY` and `OPENAI_API_KEY` lines, and fill in:
+Open `.env`. **Delete** the `ELEVENLABS_API_KEY` line and your model key line. **Keep** `LLM_PROVIDER`: with the keys gone, it is how the app knows which provider to use. Then fill in:
 
 ```bash
 ONECLAW_VAULT_ID=<vault-id>
@@ -78,8 +82,9 @@ ONECLAW_AGENT_API_KEY=ocv_...
 
 ```ts
 import { createClient } from "@1claw/sdk";
+import type { LlmKeyName } from "./providers";
 
-export type SecretName = "ELEVENLABS_API_KEY" | "OPENAI_API_KEY";
+export type SecretName = "ELEVENLABS_API_KEY" | LlmKeyName;
 
 /** Where getSecret() reads from. The status panel in the UI shows this. */
 export const SECRET_STORE: "env" | "vault" = "vault";
@@ -95,10 +100,7 @@ export class SecretError extends Error {
 }
 
 // `1claw import .env` stores each variable at a path equal to its name.
-const VAULT_PATHS: Record<SecretName, string> = {
-  ELEVENLABS_API_KEY: "ELEVENLABS_API_KEY",
-  OPENAI_API_KEY: "OPENAI_API_KEY",
-};
+const vaultPath = (name: SecretName): string => name;
 
 // Keep values in memory for a few minutes: fewer vault reads, and a rotated
 // key is picked up without a restart.
@@ -127,11 +129,11 @@ export async function getSecret(name: SecretName): Promise<string> {
     throw new SecretError(name, "Set ONECLAW_VAULT_ID, ONECLAW_AGENT_ID and ONECLAW_AGENT_API_KEY in .env.");
   }
 
-  const { data, error, meta } = await v.client.secrets.get(v.vaultId, VAULT_PATHS[name]);
+  const { data, error, meta } = await v.client.secrets.get(v.vaultId, vaultPath(name));
   if (error || !data) {
     throw new SecretError(
       name,
-      `1Claw refused ${VAULT_PATHS[name]} (${meta?.status ?? "no response"}): ${error?.message ?? "empty response"}`,
+      `1Claw refused ${vaultPath(name)} (${meta?.status ?? "no response"}): ${error?.message ?? "empty response"}`,
     );
   }
 
@@ -172,7 +174,7 @@ The bot still answers in text, and the voice request is now refused by 1Claw (a 
 One credential: the agent key. Compared with what was there before, it:
 
 - can read two paths in one vault, and nothing else
-- can be revoked or given an expiry (`1claw agent create --api-key-expires-at 30d`) without touching ElevenLabs or OpenAI
+- can be revoked or given an expiry (`1claw agent create --api-key-expires-at 30d`) without touching ElevenLabs or your model provider
 - leaves an audit record every time it is used
 
 ## What is still exposed

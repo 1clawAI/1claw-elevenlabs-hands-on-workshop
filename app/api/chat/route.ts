@@ -1,4 +1,5 @@
-import { LlmError, openChatStream, type ChatMessage } from "@/lib/llm";
+import { streamChat } from "@/lib/llm";
+import { LlmError, type ChatMessage } from "@/lib/providers";
 import { SecretError } from "@/lib/secrets";
 
 const SYSTEM_PROMPT =
@@ -17,21 +18,26 @@ export async function POST(req: Request) {
     return Response.json({ error: "Send { messages: [{ role, content }] }." }, { status: 400 });
   }
 
-  let upstream: Response;
   try {
-    upstream = await openChatStream([{ role: "system", content: SYSTEM_PROMPT }, ...messages], req.signal);
+    const reply = await streamChat({ system: SYSTEM_PROMPT, messages }, req.signal);
+
+    // Anything Shroud tells us about the request (inspection mode, budget) is
+    // passed to the browser so the UI can show it. Direct provider calls have none.
+    const headers = new Headers({ "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
+    reply.headers.forEach((value, key) => {
+      if (key.toLowerCase().startsWith("x-shroud-")) headers.set(key, value);
+    });
+    return new Response(reply.text, { headers });
   } catch (err) {
-    return errorResponse(err);
+    if (err instanceof LlmError) {
+      return Response.json({ error: err.message, upstreamStatus: err.status, source: "llm" }, { status: 502 });
+    }
+    if (err instanceof SecretError) {
+      return Response.json({ error: err.message, source: "secrets" }, { status: 500 });
+    }
+    console.error("[chat]", err);
+    return Response.json({ error: "Could not reach the model." }, { status: 500 });
   }
-
-  // Anything Shroud tells us about the request (inspection mode, budget) is
-  // passed to the browser so the UI can show it. Direct OpenAI calls have none.
-  const headers = new Headers({ "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
-  upstream.headers.forEach((value, key) => {
-    if (key.toLowerCase().startsWith("x-shroud-")) headers.set(key, value);
-  });
-
-  return new Response(sseToText(upstream.body!), { headers });
 }
 
 function parseMessages(body: unknown): ChatMessage[] {
@@ -43,44 +49,4 @@ function parseMessages(body: unknown): ChatMessage[] {
     }
     return { role: m.role, content: m.content.slice(0, MAX_CHARS) };
   });
-}
-
-function errorResponse(err: unknown): Response {
-  if (err instanceof LlmError) {
-    return Response.json({ error: err.message, upstreamStatus: err.status, source: "llm" }, { status: 502 });
-  }
-  if (err instanceof SecretError) {
-    return Response.json({ error: err.message, source: "secrets" }, { status: 500 });
-  }
-  console.error("[chat]", err);
-  return Response.json({ error: "Could not reach the model." }, { status: 500 });
-}
-
-/** Turns an OpenAI-style SSE stream into a plain text stream of the reply. */
-function sseToText(body: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
-  const decoder = new TextDecoder();
-  const encoder = new TextEncoder();
-  let buffer = "";
-
-  return body.pipeThrough(
-    new TransformStream<Uint8Array, Uint8Array>({
-      transform(chunk, controller) {
-        buffer += decoder.decode(chunk, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() ?? "";
-        for (const line of lines) {
-          const data = line.trim();
-          if (!data.startsWith("data:")) continue;
-          const payload = data.slice(5).trim();
-          if (!payload || payload === "[DONE]") continue;
-          try {
-            const text = JSON.parse(payload)?.choices?.[0]?.delta?.content;
-            if (typeof text === "string" && text) controller.enqueue(encoder.encode(text));
-          } catch {
-            // ignore keep-alives and partial frames
-          }
-        }
-      },
-    }),
-  );
 }

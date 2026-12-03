@@ -6,7 +6,9 @@
 // keys come from a 1Claw vault instead. Nothing else in the app has to change.
 // ─────────────────────────────────────────────────────────────────────────────
 
-export type SecretName = "ELEVENLABS_API_KEY" | "OPENAI_API_KEY";
+import type { LlmKeyName } from "./providers";
+
+export type SecretName = "ELEVENLABS_API_KEY" | LlmKeyName;
 
 /** Where getSecret() reads from. The status panel in the UI shows this. */
 export const SECRET_STORE: "env" | "vault" = "env";

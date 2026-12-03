@@ -1,6 +1,6 @@
 # Part 2 · Put the model traffic behind Shroud
 
-**Time:** 20 minutes. **Goal:** the app can no longer read the OpenAI key at all, and every prompt is inspected before it reaches the model.
+**Time:** 20 minutes. **Goal:** the app can no longer read the model key at all, and every prompt is inspected before it reaches the model.
 
 Shroud is 1Claw's LLM proxy. The app sends its chat request to `shroud.1claw.co` and says which agent it is. Shroud looks up the provider key in the vault, checks the prompt for secrets, personal data and injection attempts, and forwards the request.
 
@@ -14,12 +14,14 @@ You change one file: `lib/llm.ts`.
 1claw agent update <agent-id> --shroud true
 ```
 
-## 2. Move the OpenAI key to the path Shroud looks in
+## 2. Move the model key to the path Shroud looks in
 
-Shroud resolves a provider key from `providers/<provider>/api-key`. Copy the key there without it touching your screen or shell history:
+Below, `<MODEL_KEY>` and `<shroud-name>` come from the [provider table](README.md#provider-names). For OpenAI they are `OPENAI_API_KEY` and `openai`. For Gemini the Shroud name is `google`.
+
+Shroud resolves a provider key from `providers/<shroud-name>/api-key`. Copy the key there without it touching your screen or shell history:
 
 ```bash
-1claw secret get OPENAI_API_KEY --quiet | 1claw secret set providers/openai/api-key --stdin
+1claw secret get <MODEL_KEY> --quiet | 1claw secret set providers/<shroud-name>/api-key --stdin
 ```
 
 ## 3. Swap `read` for `use`
@@ -28,62 +30,85 @@ Shroud resolves a provider key from `providers/<provider>/api-key`. Copy the key
 
 ```bash
 1claw policy create --principal-type agent --principal-id <agent-id> \
-  --path "providers/openai/*" --permissions use
+  --path "providers/<shroud-name>/*" --permissions use
 ```
 
-Now remove the old route. Find the `OPENAI_API_KEY` read policy, delete it, then delete the old secret:
+Now remove the old route. Find the `<MODEL_KEY>` read policy, delete it, then delete the old secret:
 
 ```bash
 1claw policy list
-1claw policy delete <openai-read-policy-id>
-1claw secret delete OPENAI_API_KEY
+1claw policy delete <model-key-read-policy-id>
+1claw secret delete <MODEL_KEY>
 ```
 
 ## 4. Point the model call at Shroud
 
-In `lib/llm.ts`, make these four changes.
+`lib/llm.ts` has two call sites: `chatCompletions` (OpenAI and Gemini) and `claude` (Anthropic). Change both, so the app works whichever provider is set.
 
-Delete the import. The app no longer asks for this key:
+**a. Stop asking for the key.** Delete the import, and flip the route:
 
 ```diff
 - import { getSecret } from "./secrets";
 ```
-
-Change the route and the URL:
 
 ```diff
 - export const LLM_ROUTE: "direct" | "shroud" = "direct";
 + export const LLM_ROUTE: "direct" | "shroud" = "shroud";
 ```
 
-```diff
-- const LLM_URL = "https://api.openai.com/v1/chat/completions";
-+ const LLM_URL = "https://shroud.1claw.co/v1/chat/completions";
+**b. Add the Shroud URL and the agent's identity** below `LLM_ROUTE`:
+
+```ts
+const SHROUD_URL = "https://shroud.1claw.co";
+
+/** The app's only credential: who it is, not what it can spend. */
+function agentKey(): string {
+  const agentId = process.env.ONECLAW_AGENT_ID;
+  const apiKey = process.env.ONECLAW_AGENT_API_KEY;
+  if (!agentId || !apiKey) {
+    throw new LlmError(500, "Set ONECLAW_AGENT_ID and ONECLAW_AGENT_API_KEY in .env.");
+  }
+  return `${agentId}:${apiKey}`;
+}
 ```
 
-In `openChatStream`, identify the agent instead of sending a provider key:
+**c. In `chatCompletions`**, send the request to Shroud and identify the agent instead of sending a provider key:
 
 ```diff
-- const apiKey = await getSecret("OPENAI_API_KEY");
-+ const agentId = process.env.ONECLAW_AGENT_ID;
-+ const agentKey = process.env.ONECLAW_AGENT_API_KEY;
-+ if (!agentId || !agentKey) {
-+   throw new LlmError(500, "Set ONECLAW_AGENT_ID and ONECLAW_AGENT_API_KEY in .env.");
-+ }
+- const apiKey = await getSecret(provider.keyName);
+-
+- const res = await fetch(provider.chatUrl!, {
++ const res = await fetch(`${SHROUD_URL}/v1/chat/completions`, {
+    method: "POST",
+    signal,
+    headers: {
+-     Authorization: `Bearer ${apiKey}`,
++     "X-Shroud-Agent-Key": agentKey(),
++     "X-Shroud-Provider": provider.shroudName,
+      "Content-Type": "application/json",
+    },
 ```
+
+**d. In `claude`**, give the Anthropic SDK Shroud as its base URL:
 
 ```diff
-  headers: {
--   Authorization: `Bearer ${apiKey}`,
-+   "X-Shroud-Agent-Key": `${agentId}:${agentKey}`,
-+   "X-Shroud-Provider": "openai",
-    "Content-Type": "application/json",
-  },
+- const client = new Anthropic({ apiKey: await getSecret("ANTHROPIC_API_KEY") });
++ const client = new Anthropic({
++   baseURL: SHROUD_URL,
++   authToken: agentKey(),
++   defaultHeaders: { "X-Shroud-Agent-Key": agentKey(), "X-Shroud-Provider": "anthropic" },
++ });
 ```
 
-The request body does not change. Shroud speaks the same chat-completions format.
+Neither request body changes. Shroud speaks both formats.
 
-Then tidy `lib/secrets.ts` so the app cannot even name the key: remove `"OPENAI_API_KEY"` from the `SecretName` type and from `VAULT_PATHS`.
+**e. Tidy `lib/secrets.ts`** so the app cannot even name a model key. Change the type to:
+
+```ts
+export type SecretName = "ELEVENLABS_API_KEY";
+```
+
+and delete the now-unused `LlmKeyName` import.
 
 Short on time? `npm run solution -- 2` writes both files for you.
 
@@ -91,8 +116,9 @@ Short on time? `npm run solution -- 2` writes both files for you.
 
 Stop the dev server, run `npm run dev`, and reload.
 
-- The panel says **Stage 2 / 2**. OpenAI reads **Used by Shroud**.
+- The panel says **Stage 2 / 2**. Your model provider reads **Used by Shroud**.
 - Send a message. Replies that came through Shroud carry an **Inspected by Shroud** tag. Hover it to see the headers Shroud returned.
+- A 403 naming the model means it is not on Shroud's list for your provider. Set `LLM_MODEL` in `.env` to one that is: <https://docs.1claw.co/docs/reference/shroud-supported-models>.
 
 ## 6. Turn on the guardrails
 
@@ -102,8 +128,8 @@ In the 1Claw dashboard open **Agents → workshop-chatbot → Shroud LLM Proxy**
 | --- | --- | --- |
 | `pii_policy` | `redact` | Emails, phone numbers, SSNs and key-shaped strings are replaced before the provider sees them |
 | `injection_threshold` | `0.7` | Prompt-injection sensitivity |
-| `allowed_providers` | `["openai"]` | This agent cannot be pointed at another provider |
-| `allowed_models` | `["gpt-4o-mini"]` | Any other model is refused with a 403 |
+| `allowed_providers` | `["<shroud-name>"]` | This agent cannot be pointed at another provider |
+| `allowed_models` | the model shown in the chat header | Any other model is refused with a 403 |
 | `daily_budget_usd` | `1` | A hard daily spend cap for the workshop |
 
 Two things to know: saving `shroud_config` replaces the whole object, so set every field you want to keep, and it revokes the agent's current tokens (the next request re-authenticates by itself).
@@ -146,7 +172,7 @@ This is an extension exercise, not part of the tested path: the 1Claw docs do no
 | | Start | After Part 1 | After Part 2 |
 | --- | --- | --- | --- |
 | ElevenLabs key | Plaintext in `.env` | Vault, read at runtime | Vault, read at runtime |
-| OpenAI key | Plaintext in `.env` | Vault, read at runtime | Vault, used by Shroud, unreadable by the app |
+| Model key | Plaintext in `.env` | Vault, read at runtime | Vault, used by Shroud, unreadable by the app |
 | On disk | Two provider keys | One scoped agent key | One scoped agent key |
 | Prompts inspected | No | No | Yes |
 | Audit trail | None | Every read | Every read and every model call |

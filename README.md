@@ -1,23 +1,57 @@
 # 1Claw × ElevenLabs hands-on workshop
 
-A small voice chat bot (Next.js). It thinks with OpenAI and speaks with ElevenLabs. It starts with both API keys in a `.env` file, and the workshop moves them into a 1Claw vault, then puts the model traffic behind 1Claw Shroud.
+A voice chat bot. You type, a model replies, and ElevenLabs reads the reply aloud.
+
+It starts with its API keys in a `.env` file. In about an hour you will:
+
+1. **Move the keys into a 1Claw vault**, so they are no longer on disk.
+2. **Put the model behind 1Claw Shroud**, so the app never holds the model key and every prompt is inspected.
+
+## You need
+
+- Node.js 20 or newer
+- An [ElevenLabs API key](https://elevenlabs.io/app/settings/api-keys)
+- One model key: [OpenAI](https://platform.openai.com/api-keys), [Anthropic](https://console.anthropic.com/settings/keys) or [Gemini](https://aistudio.google.com/apikey)
+- A free [1Claw account](https://1claw.co/login)
+
+## Run it
 
 ```bash
 npm install
-cp .env.example .env    # add your ElevenLabs and OpenAI keys
-npm run dev             # http://localhost:3000
+cp .env.example .env
 ```
 
-Then follow [workshop/README.md](workshop/README.md).
+Open `.env` and fill in two keys: ElevenLabs, and your model provider. Then:
 
-## Layout
+```bash
+npm run dev
+```
 
-| Path | Purpose |
-| --- | --- |
-| `lib/secrets.ts` | The only place a provider key is read. Part 1 rewrites it. |
-| `lib/llm.ts` | The model call. Part 2 points it at Shroud. |
-| `lib/voice.ts` | ElevenLabs text-to-speech. |
-| `app/api/` | `chat` (streams the reply), `speak` (returns MP3), `status` (where each key lives, never its value) |
-| `app/components/` | The chat and the key-status panel |
-| `solutions/` | Checkpoint files for each part: `npm run solution -- <0\|1\|2>` |
-| `workshop/` | The step-by-step guide |
+Open <http://localhost:3000> and say hello.
+
+## Do the workshop
+
+| Part | What you do | Time |
+| --- | --- | --- |
+| [0 · Setup](workshop/00-setup.md) | Run the bot with keys in `.env` | 10 min |
+| [1 · Vault](workshop/01-vault.md) | Move the keys into a 1Claw vault | 20 min |
+| [2 · Shroud](workshop/02-shroud.md) | Route the model through Shroud | 20 min |
+
+The panel on the right of the app shows which stage you are at and where each key lives.
+
+## Stuck?
+
+Jump to the finished code for any part:
+
+```bash
+npm run solution -- 0   # starting point
+npm run solution -- 1   # end of Part 1
+npm run solution -- 2   # end of Part 2
+```
+
+You still need to do that part's `1claw` commands from the guide.
+
+## Links
+
+- [1Claw docs](https://docs.1claw.co)
+- [1Claw for AI tools](https://1claw.co/for-ai)

@@ -33,8 +33,8 @@ export default function Home() {
             A voice chat bot whose keys it can use but <span>never see</span>.
           </h1>
           <p className="lede">
-            The bot thinks with OpenAI and speaks with ElevenLabs. It starts with both keys in a <code>.env</code> file.
-            You will move them into a 1Claw vault, then put the model traffic behind Shroud.
+            The bot thinks with OpenAI, Anthropic or Gemini and speaks with ElevenLabs. It starts with both keys in a{" "}
+            <code>.env</code> file. You will move them into a 1Claw vault, then put the model traffic behind Shroud.
           </p>
         </header>
 

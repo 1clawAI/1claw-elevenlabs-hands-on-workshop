@@ -1,4 +1,5 @@
-import { LLM_MODEL, LLM_ROUTE } from "@/lib/llm";
+import { LLM_ROUTE } from "@/lib/llm";
+import { LLM_MODEL, LLM_PROVIDER, PROVIDERS } from "@/lib/providers";
 import { SECRET_STORE } from "@/lib/secrets";
 import type { AppStatus, KeyStatus } from "@/lib/status";
 
@@ -8,6 +9,7 @@ export const dynamic = "force-dynamic";
 export function GET() {
   const viaShroud = LLM_ROUTE === "shroud";
   const stage: AppStatus["stage"] = viaShroud ? 2 : SECRET_STORE === "vault" ? 1 : 0;
+  const provider = PROVIDERS[LLM_PROVIDER];
 
   const keys: KeyStatus[] = [
     {
@@ -18,11 +20,11 @@ export function GET() {
       rawKeyInEnv: Boolean(process.env.ELEVENLABS_API_KEY),
     },
     {
-      name: "OPENAI_API_KEY",
-      provider: "OpenAI",
+      name: provider.keyName,
+      provider: provider.label,
       usedFor: "Replies",
       location: viaShroud ? "shroud" : SECRET_STORE,
-      rawKeyInEnv: Boolean(process.env.OPENAI_API_KEY),
+      rawKeyInEnv: Boolean(process.env[provider.keyName]),
     },
   ];
 
@@ -34,12 +36,16 @@ export function GET() {
   if (stage > 0 && !agentConfigured) {
     warnings.push("ONECLAW_VAULT_ID, ONECLAW_AGENT_ID and ONECLAW_AGENT_API_KEY must all be set in .env.");
   }
+  if (stage > 0 && !process.env.LLM_PROVIDER) {
+    warnings.push(`LLM_PROVIDER is not set in .env, so the app assumes ${LLM_PROVIDER}. Set it to openai, anthropic or gemini.`);
+  }
   if (viaShroud && SECRET_STORE === "env") {
     warnings.push("LLM traffic goes through Shroud, but lib/secrets.ts still reads .env. Finish Part 1 first.");
   }
-  for (const key of keys) {
-    if (key.location !== "env" && key.rawKeyInEnv) {
-      warnings.push(`${key.name} is still in .env. Delete that line and restart the dev server.`);
+  if (stage > 0) {
+    const raw = ["ELEVENLABS_API_KEY", ...Object.values(PROVIDERS).map((p) => p.keyName)];
+    for (const name of raw) {
+      if (process.env[name]) warnings.push(`${name} is still in .env. Delete that line and restart the dev server.`);
     }
   }
 

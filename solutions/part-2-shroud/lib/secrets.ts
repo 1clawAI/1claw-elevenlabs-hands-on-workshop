@@ -1,7 +1,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // WORKSHOP · PART 2 SOLUTION
 //
-// Same as Part 1, minus OpenAI. The app can no longer even ask for that key:
+// Same as Part 1, minus the model provider. The app can no longer even ask for that key:
 // Shroud uses it on the app's behalf. Only the ElevenLabs key is read here.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -23,9 +23,7 @@ export class SecretError extends Error {
 }
 
 // `1claw import .env` stores each variable at a path equal to its name.
-const VAULT_PATHS: Record<SecretName, string> = {
-  ELEVENLABS_API_KEY: "ELEVENLABS_API_KEY",
-};
+const vaultPath = (name: SecretName): string => name;
 
 // Keep values in memory for a few minutes: fewer vault reads, and a rotated
 // key is picked up without a restart.
@@ -54,11 +52,11 @@ export async function getSecret(name: SecretName): Promise<string> {
     throw new SecretError(name, "Set ONECLAW_VAULT_ID, ONECLAW_AGENT_ID and ONECLAW_AGENT_API_KEY in .env.");
   }
 
-  const { data, error, meta } = await v.client.secrets.get(v.vaultId, VAULT_PATHS[name]);
+  const { data, error, meta } = await v.client.secrets.get(v.vaultId, vaultPath(name));
   if (error || !data) {
     throw new SecretError(
       name,
-      `1Claw refused ${VAULT_PATHS[name]} (${meta?.status ?? "no response"}): ${error?.message ?? "empty response"}`,
+      `1Claw refused ${vaultPath(name)} (${meta?.status ?? "no response"}): ${error?.message ?? "empty response"}`,
     );
   }
 

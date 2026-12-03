@@ -2,64 +2,122 @@
 // WORKSHOP · PART 2 SOLUTION
 //
 // LLM traffic now goes through 1Claw Shroud. The app no longer fetches the
-// OpenAI key at all: it identifies itself as an agent, and Shroud resolves the
-// key from the vault (providers/openai/api-key), inspects the prompt and the
-// reply, and forwards the request.
+// provider key at all: it identifies itself as an agent, and Shroud resolves
+// the key from the vault (providers/<provider>/api-key), inspects the prompt
+// and the reply, and forwards the request.
 // ─────────────────────────────────────────────────────────────────────────────
 
-export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
+import Anthropic from "@anthropic-ai/sdk";
+import {
+  chatCompletionToText,
+  LLM_MODEL,
+  LLM_PROVIDER,
+  LlmError,
+  PROVIDERS,
+  readUpstreamError,
+  type ChatReply,
+  type ChatRequest,
+} from "./providers";
 
 /** How LLM traffic leaves the app. The status panel in the UI shows this. */
 export const LLM_ROUTE: "direct" | "shroud" = "shroud";
 
-export const LLM_MODEL = process.env.LLM_MODEL || "gpt-4o-mini";
+const SHROUD_URL = "https://shroud.1claw.co";
 
-const LLM_URL = "https://shroud.1claw.co/v1/chat/completions";
-
-export class LlmError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-  ) {
-    super(message);
-    this.name = "LlmError";
-  }
-}
-
-/** Opens a streaming chat completion and returns the raw upstream response. */
-export async function openChatStream(messages: ChatMessage[], signal?: AbortSignal): Promise<Response> {
+/** The app's only credential: who it is, not what it can spend. */
+function agentKey(): string {
   const agentId = process.env.ONECLAW_AGENT_ID;
-  const agentKey = process.env.ONECLAW_AGENT_API_KEY;
-  if (!agentId || !agentKey) {
+  const apiKey = process.env.ONECLAW_AGENT_API_KEY;
+  if (!agentId || !apiKey) {
     throw new LlmError(500, "Set ONECLAW_AGENT_ID and ONECLAW_AGENT_API_KEY in .env.");
   }
+  return `${agentId}:${apiKey}`;
+}
 
-  const res = await fetch(LLM_URL, {
+export async function streamChat(chat: ChatRequest, signal?: AbortSignal): Promise<ChatReply> {
+  return LLM_PROVIDER === "anthropic" ? claude(chat, signal) : chatCompletions(chat, signal);
+}
+
+/** OpenAI and Gemini: the OpenAI-style chat completions format. */
+async function chatCompletions({ system, messages }: ChatRequest, signal?: AbortSignal): Promise<ChatReply> {
+  const provider = PROVIDERS[LLM_PROVIDER];
+
+  const res = await fetch(`${SHROUD_URL}/v1/chat/completions`, {
     method: "POST",
     signal,
     headers: {
-      "X-Shroud-Agent-Key": `${agentId}:${agentKey}`,
-      "X-Shroud-Provider": "openai",
+      "X-Shroud-Agent-Key": agentKey(),
+      "X-Shroud-Provider": provider.shroudName,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ model: LLM_MODEL, messages, stream: true, max_tokens: 400 }),
+    body: JSON.stringify({
+      model: LLM_MODEL,
+      messages: [{ role: "system", content: system }, ...messages],
+      stream: true,
+      max_tokens: 2000,
+    }),
   });
 
-  if (!res.ok || !res.body) {
-    throw new LlmError(res.status, await readUpstreamError(res));
-  }
-  return res;
+  if (!res.ok || !res.body) throw new LlmError(res.status, await readUpstreamError(res));
+  return { text: chatCompletionToText(res), headers: res.headers };
 }
 
-/** Pulls a human-readable message out of an OpenAI-style or RFC 7807 error body. */
-export async function readUpstreamError(res: Response): Promise<string> {
-  const text = await res.text().catch(() => "");
+/** Anthropic: the Messages API through the official SDK, with Shroud as the base URL. */
+async function claude({ system, messages }: ChatRequest, signal?: AbortSignal): Promise<ChatReply> {
+  const client = new Anthropic({
+    baseURL: SHROUD_URL,
+    authToken: agentKey(),
+    defaultHeaders: { "X-Shroud-Agent-Key": agentKey(), "X-Shroud-Provider": "anthropic" },
+  });
+
   try {
-    const json = JSON.parse(text);
-    const message = json?.error?.message ?? json?.detail ?? json?.message ?? json?.error ?? json?.title;
-    if (typeof message === "string" && message) return message;
-  } catch {
-    // not JSON; fall through
+    const { data: events, response } = await client.beta.messages
+      .stream(
+        {
+          model: LLM_MODEL,
+          max_tokens: 16000,
+          system,
+          messages,
+          // Short spoken replies: keep thinking light so the voice starts sooner.
+          output_config: { effort: "low" },
+          // If a safety classifier declines, let the API retry on a fallback model.
+          betas: ["server-side-fallback-2026-07-01"],
+          fallbacks: "default",
+        },
+        { signal },
+      )
+      .withResponse();
+
+    return { text: claudeEventsToText(events), headers: response.headers };
+  } catch (err) {
+    if (err instanceof Anthropic.APIError) {
+      const detail = (err.error as { error?: { message?: string } } | undefined)?.error?.message;
+      throw new LlmError(err.status ?? 502, detail || err.message);
+    }
+    throw err;
   }
-  return text.slice(0, 500) || `Upstream returned ${res.status}`;
+}
+
+type ClaudeEvents = AsyncIterable<Anthropic.Beta.BetaRawMessageStreamEvent>;
+
+function claudeEventsToText(events: ClaudeEvents): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder();
+  return new ReadableStream<Uint8Array>({
+    async start(controller) {
+      let spoke = false;
+      try {
+        for await (const event of events) {
+          if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
+            spoke = true;
+            controller.enqueue(encoder.encode(event.delta.text));
+          } else if (event.type === "message_delta" && event.delta.stop_reason === "refusal" && !spoke) {
+            controller.enqueue(encoder.encode("Sorry, I can't help with that one."));
+          }
+        }
+        controller.close();
+      } catch (err) {
+        controller.error(err);
+      }
+    },
+  });
 }
