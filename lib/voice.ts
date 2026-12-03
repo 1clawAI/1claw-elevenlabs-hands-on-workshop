@@ -4,14 +4,14 @@
 
 import { getSecret } from "./secrets";
 
-export const VOICE_ID = process.env.ELEVENLABS_VOICE_ID || "JBFqnCBsd6RMkjVDRZzb";
+// "Klaus - English with German accent" from the ElevenLabs voice library.
+// Any voice ID works here; the accent comes from the voice itself.
+export const VOICE_ID = process.env.ELEVENLABS_VOICE_ID || "Jvf6TAXwMUVTSR20U0f9";
+export const VOICE_MODEL = process.env.ELEVENLABS_MODEL_ID || "eleven_v3";
 
-/** Accent the voice speaks with. Set ELEVENLABS_ACCENT=none in .env for the voice's own accent. */
-const accent = (process.env.ELEVENLABS_ACCENT ?? "German").trim();
+/** Optional extra accent direction, e.g. ELEVENLABS_ACCENT=German. Off by default. */
+const accent = (process.env.ELEVENLABS_ACCENT ?? "").trim();
 export const VOICE_ACCENT = accent && accent.toLowerCase() !== "none" ? accent : "";
-
-// Accents are an Eleven v3 audio tag, so an accent needs the v3 model.
-export const VOICE_MODEL = process.env.ELEVENLABS_MODEL_ID || (VOICE_ACCENT ? "eleven_v3" : "eleven_flash_v2_5");
 
 /** Longest reply we will send to ElevenLabs, to protect workshop credits. */
 export const MAX_SPEECH_CHARS = 1200;

@@ -1,6 +1,6 @@
 # 1Claw × ElevenLabs hands-on workshop
 
-Darkclaw is a voice chat bot. Type to it, or press **Call Darkclaw** and talk: a model replies, and ElevenLabs reads the reply aloud (in a German accent, by default).
+Darkclaw is a voice chat bot. Type to it, or press **Call Darkclaw** and talk: a model replies, and ElevenLabs reads the reply aloud in a German accent.
 
 It starts with its API keys in a `.env` file. In about an hour you will:
 

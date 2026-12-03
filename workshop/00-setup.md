@@ -32,7 +32,7 @@
 
 5. Press **Call Darkclaw** and allow the microphone. Now just talk: when you pause, ElevenLabs transcribes what you said, the model answers, and the answer is spoken back. Press **Hang up** to end the call.
 
-   The accent is the `ELEVENLABS_ACCENT` setting in `.env` (default `German`; `none` turns it off).
+   The default voice is Klaus, an ElevenLabs library voice that speaks English with a German accent. To use another voice, set `ELEVENLABS_VOICE_ID` in `.env`.
 
 ## Look at what you just built
 
